@@ -1,0 +1,6 @@
+{
+  "name": "Liquid Emergencias",
+  "description": "Centro de emergencias chileno con llamadas directas (131, 132, 133, 130), botón SOS con GPS en vivo, sismos USGS en tiempo real, clima Open-Meteo, brújula con sensores reales, estado de cuarteles, registro de claves 10-x, nota rápida y audio ambiente.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

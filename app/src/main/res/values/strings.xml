@@ -1,0 +1,15 @@
+<resources>
+    <string name="app_name">Liquid Emergencias</string>
+    <string name="app_subtitle">Panel de emergencias y utilidades en vivo</string>
+    <string name="nav_home">Panel</string>
+    <string name="nav_emergencies">Emergencias</string>
+    <string name="nav_tools">Utilidades</string>
+    <string name="nav_log">Registro</string>
+    <string name="error_location_denied">Sin permiso de ubicación. Actívalo para ver GPS y clima local.</string>
+    <string name="error_weather_unavailable">No se pudo actualizar el clima. Revisa tu conexión.</string>
+    <string name="error_earthquake_unavailable">No se pudo consultar el servicio sísmico de USGS.</string>
+    <string name="error_clipboard">No se pudo copiar las coordenadas.</string>
+    <string name="error_open_app">No se encontró una aplicación compatible en el dispositivo.</string>
+    <string name="widget_emergency_name">SOS y Estrobo</string>
+    <string name="widget_emergency_description">Acceso rápido al botón SOS, linterna estroboscópica y baliza Morse desde la pantalla de inicio.</string>
+</resources>
