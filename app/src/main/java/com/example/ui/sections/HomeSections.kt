@@ -33,17 +33,20 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.GpsFixed
 import androidx.compose.material.icons.filled.GpsOff
+import androidx.compose.material.icons.filled.LocationOff
 import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.Navigation
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -631,6 +634,13 @@ fun SosAndGpsCard(
     gpsState: GpsState,
     effectiveFix: LocationFix?,
     contacts: List<EmergencyContact>,
+    hasLocationPermission: Boolean,
+    hasFineLocationPermission: Boolean,
+    isSystemLocationEnabled: Boolean,
+    isAcquiringSosFix: Boolean,
+    onRequestLocationPermission: () -> Unit,
+    onOpenAppSettings: () -> Unit,
+    onOpenLocationSettings: () -> Unit,
     onToggleGps: () -> Unit,
     onTriggerWhatsApp: (LocationFix?) -> Unit,
     onTriggerSms: (LocationFix?) -> Unit,
@@ -761,14 +771,173 @@ fun SosAndGpsCard(
 
                 Text(
                     text = when {
-                        sosTriggered -> "Alerta SOS abierta en WhatsApp con tu ubicación más reciente."
+                        isAcquiringSosFix -> "Obteniendo tu ubicación exacta en tiempo real para Google Maps…"
+                        sosTriggered && hasLocationPermission -> "Alerta SOS abierta con enlace de Google Maps."
+                        sosTriggered -> "Alerta SOS enviada sin GPS en vivo."
                         holdProgress.value > 0.02f -> "Mantén presionado… ${(holdProgress.value * 100).roundToInt()}%"
+                        !hasLocationPermission -> "Mantén 2s: pediremos permiso de ubicación para adjuntar Google Maps."
                         else -> "Mantén presionado 2 segundos para enviar tu ubicación por WhatsApp."
                     },
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = if (isAcquiringSosFix) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,
                 )
+
+                if (isAcquiringSosFix) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.testTag("sos_acquiring_gps_row"),
+                    ) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                        Text(
+                            text = "Buscando señal GPS para el enlace…",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                }
+
+                // Real-time location permission banner for SOS + Google Maps link
+                if (!hasLocationPermission) {
+                    GlassSoftBox(
+                        shape = RoundedCornerShape(18.dp),
+                        borderColor = WarningAmber.copy(alpha = 0.6f),
+                        tintColor = WarningAmber.copy(alpha = 0.14f),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("sos_location_permission_banner"),
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.LocationOff,
+                                    contentDescription = null,
+                                    tint = WarningAmber,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                                Text(
+                                    text = "Activa la ubicación para incluir tu enlace exacto de Google Maps en el SOS.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Button(
+                                    onClick = onRequestLocationPermission,
+                                    shape = CircleShape,
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = WarningAmber,
+                                        contentColor = Color(0xFF1A1200),
+                                    ),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = 48.dp)
+                                        .testTag("sos_request_location_button"),
+                                ) {
+                                    Icon(Icons.Filled.GpsFixed, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Permitir GPS", style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                                }
+                                GlassSoftBox(
+                                    shape = CircleShape,
+                                    onClick = onOpenAppSettings,
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .testTag("sos_location_settings_button"),
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .align(Alignment.Center)
+                                            .padding(horizontal = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    ) {
+                                        Icon(Icons.Filled.Settings, contentDescription = "Abrir ajustes de la app", tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(16.dp))
+                                        Text("Ajustes", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else if (!isSystemLocationEnabled) {
+                    GlassSoftBox(
+                        shape = RoundedCornerShape(18.dp),
+                        borderColor = WarningAmber.copy(alpha = 0.6f),
+                        tintColor = WarningAmber.copy(alpha = 0.14f),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Icon(Icons.Filled.GpsOff, contentDescription = null, tint = WarningAmber, modifier = Modifier.size(20.dp))
+                            Text(
+                                text = "El GPS del sistema está desactivado.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.weight(1f),
+                            )
+                            GlassSoftBox(
+                                shape = CircleShape,
+                                onClick = onOpenLocationSettings,
+                                modifier = Modifier.heightIn(min = 48.dp),
+                            ) {
+                                Text(
+                                    text = "Activar",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = WarningAmber,
+                                    modifier = Modifier.padding(horizontal = 6.dp),
+                                )
+                            }
+                        }
+                    }
+                } else if (!hasFineLocationPermission) {
+                    GlassSoftBox(
+                        shape = RoundedCornerShape(18.dp),
+                        borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.45f),
+                        tintColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.10f),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Icon(Icons.Filled.GpsFixed, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                            Text(
+                                text = "Solo ubicación aproximada. Activa 'Precisa' para Maps exacto.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.weight(1f),
+                            )
+                            GlassSoftBox(
+                                shape = CircleShape,
+                                onClick = onRequestLocationPermission,
+                                modifier = Modifier.heightIn(min = 48.dp),
+                            ) {
+                                Text(
+                                    text = "Precisa",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.padding(horizontal = 6.dp),
+                                )
+                            }
+                        }
+                    }
+                }
 
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -956,6 +1125,14 @@ fun SosAndGpsCard(
                 }
 
                 effectiveFix?.let { fix ->
+                    val mapsUrl = IntentHelpers.buildGoogleMapsUrl(fix)
+                    Text(
+                        text = mapsUrl,
+                        fontFamily = MonoFontFamily,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(horizontal = 4.dp),
+                    )
                     GlassSoftBox(
                         modifier = Modifier
                             .fillMaxWidth()

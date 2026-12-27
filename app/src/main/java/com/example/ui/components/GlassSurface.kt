@@ -34,7 +34,7 @@ fun GlassCard(
     val baseModifier = modifier
         .clip(shape)
         .background(palette.cardBrush)
-        .border(width = 1.dp, color = resolvedBorder, shape = shape)
+        .border(width = palette.borderStrokeDp, color = resolvedBorder, shape = shape)
         .let { if (onClick != null) it.clickable(onClick = onClick) else it }
         .padding(contentPadding)
 
@@ -61,7 +61,7 @@ fun GlassSoftBox(
         .let { if (onClick != null) it.minimumInteractiveComponentSize() else it }
         .clip(shape)
         .background(bgBrush)
-        .border(width = 1.dp, color = resolvedBorder, shape = shape)
+        .border(width = palette.borderStrokeDp, color = resolvedBorder, shape = shape)
         .let { if (onClick != null) it.clickable(onClick = onClick) else it }
         .padding(contentPadding)
 

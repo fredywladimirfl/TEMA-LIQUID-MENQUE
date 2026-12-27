@@ -41,7 +41,7 @@ interface EmergencyDao {
     suspend fun upsertCachedWeather(entity: CachedWeatherEntity)
 
     // Earthquake cache
-    @Query("SELECT * FROM cached_earthquakes ORDER BY timeMillis DESC LIMIT 10")
+    @Query("SELECT * FROM cached_earthquakes ORDER BY timeMillis DESC LIMIT 15")
     suspend fun getCachedEarthquakes(): List<CachedEarthquakeEntity>
 
     @Query("DELETE FROM cached_earthquakes")

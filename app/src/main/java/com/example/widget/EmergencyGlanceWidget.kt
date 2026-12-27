@@ -109,7 +109,7 @@ class EmergencyGlanceWidget : GlanceAppWidget() {
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = "Liquid Emergencias",
+                        text = "Menque SOS",
                         style = TextStyle(
                             color = ColorProvider(WidgetTextPrimary),
                             fontSize = 13.sp,

@@ -186,31 +186,33 @@ fun LiquidBackground(
             mintWave.close()
             drawPath(path = mintWave, color = palette.waveSecondary)
 
-            val minDim = minOf(w, h)
-            DROPLETS.forEach { d ->
-                val r = minDim * d.radiusFrac
-                val cy = h * d.yFrac + sin(floatPhase + d.phaseOffset) * (r * 0.45f)
-                val cx = w * d.xFrac
-                drawCircle(
-                    brush = Brush.linearGradient(
-                        colors = listOf(Color.White.copy(alpha = if (palette.isDark) 0.14f else 0.42f), Color.White.copy(alpha = 0.03f)),
-                        start = Offset(cx - r, cy - r),
-                        end = Offset(cx + r, cy + r),
-                    ),
-                    radius = r,
-                    center = Offset(cx, cy),
-                )
-                drawCircle(
-                    color = Color.White.copy(alpha = if (palette.isDark) 0.20f else 0.55f),
-                    radius = r,
-                    center = Offset(cx, cy),
-                    style = STROKE_DROPLET,
-                )
-                drawCircle(
-                    color = palette.dropletHighlight,
-                    radius = r * 0.22f,
-                    center = Offset(cx - r * 0.34f, cy - r * 0.36f),
-                )
+            if (!palette.isNightTactical) {
+                val minDim = minOf(w, h)
+                DROPLETS.forEach { d ->
+                    val r = minDim * d.radiusFrac
+                    val cy = h * d.yFrac + sin(floatPhase + d.phaseOffset) * (r * 0.45f)
+                    val cx = w * d.xFrac
+                    drawCircle(
+                        brush = Brush.linearGradient(
+                            colors = listOf(Color.White.copy(alpha = if (palette.isDark) 0.14f else 0.42f), Color.White.copy(alpha = 0.03f)),
+                            start = Offset(cx - r, cy - r),
+                            end = Offset(cx + r, cy + r),
+                        ),
+                        radius = r,
+                        center = Offset(cx, cy),
+                    )
+                    drawCircle(
+                        color = Color.White.copy(alpha = if (palette.isDark) 0.20f else 0.55f),
+                        radius = r,
+                        center = Offset(cx, cy),
+                        style = STROKE_DROPLET,
+                    )
+                    drawCircle(
+                        color = palette.dropletHighlight,
+                        radius = r * 0.22f,
+                        center = Offset(cx - r * 0.34f, cy - r * 0.36f),
+                    )
+                }
             }
         }
     }

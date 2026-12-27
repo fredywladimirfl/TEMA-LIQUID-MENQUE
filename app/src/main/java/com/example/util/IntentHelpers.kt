@@ -18,14 +18,18 @@ import java.util.Date
 import java.util.Locale
 
 object IntentHelpers {
-    fun buildSosMessage(fix: LocationFix?): String = if (fix != null) {
+    fun buildGoogleMapsUrl(fix: LocationFix): String {
         val lat = String.format(Locale.US, "%.6f", fix.latitude)
         val lng = String.format(Locale.US, "%.6f", fix.longitude)
+        return "https://maps.google.com/?q=$lat,$lng"
+    }
+
+    fun buildSosMessage(fix: LocationFix?): String = if (fix != null) {
         val acc = kotlin.math.round(fix.accuracyMeters).toInt()
         val ageSuffix = if (fix.isLastKnownCache) " [última conocida]" else ""
         "SOS EMERGENCIA — Necesito ayuda urgente.\n" +
             "Ubicación$ageSuffix (±$acc m):\n" +
-            "https://maps.google.com/?q=$lat,$lng"
+            buildGoogleMapsUrl(fix)
     } else {
         "SOS EMERGENCIA — Necesito ayuda urgente. Aún no tengo señal GPS; por favor contáctame de inmediato."
     }
@@ -51,7 +55,7 @@ object IntentHelpers {
     ): String {
         val timestamp = TimeFormatters.formatShortDateTime(System.currentTimeMillis())
         val sb = StringBuilder()
-        sb.appendLine("📋 Resumen de turno — Liquid Emergencias ($timestamp)")
+        sb.appendLine("📋 Resumen de turno — Menque SOS ($timestamp)")
         sb.appendLine()
         sb.appendLine("🚒 Estado de cuarteles:")
         FIRE_STATIONS.forEach { station ->
@@ -157,6 +161,19 @@ object IntentHelpers {
         clipboard.setPrimaryClip(ClipData.newPlainText(label, text))
         true
     }.getOrDefault(false)
+
+    fun openAppSettings(context: Context): Boolean = launchSafe(
+        context,
+        Intent(
+            android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+            Uri.fromParts("package", context.packageName, null),
+        ),
+    )
+
+    fun openLocationSettings(context: Context): Boolean = launchSafe(
+        context,
+        Intent(android.provider.Settings.ACTION_LOCATION_SOURCE_SETTINGS),
+    )
 
     private fun launchSafe(context: Context, intent: Intent): Boolean = runCatching {
         context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))

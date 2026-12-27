@@ -12,6 +12,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.model.AppThemeMode
 import com.example.model.isNightEmergencyHour
@@ -41,6 +42,7 @@ data class LiquidPalette(
     val onAccent: Color,
     val mutedInk: Color,
     val navBarBg: Color,
+    val borderStrokeDp: Dp = 1.dp,
 )
 
 private val DarkLiquidPalette = LiquidPalette(
@@ -105,28 +107,29 @@ private val NightTacticalPalette = LiquidPalette(
     bgTop = NightBgTop,
     bgMid = NightBgMid,
     bgBottom = NightBgBottom,
-    glowLeft = Color(0x557A1111),
-    glowRight = Color(0x388A6518),
-    wavePrimary = NightCrimson.copy(alpha = 0.10f),
-    waveSecondary = NightGold.copy(alpha = 0.08f),
-    dropletHighlight = NightGold.copy(alpha = 0.42f),
-    emblemAlpha = 0.28f,
+    glowLeft = Color(0x446E0D0D),
+    glowRight = Color(0x2E7A5810),
+    wavePrimary = NightCrimson.copy(alpha = 0.08f),
+    waveSecondary = NightGold.copy(alpha = 0.06f),
+    dropletHighlight = Color.Transparent,
+    emblemAlpha = 0.14f,
     cardBrush = Brush.linearGradient(
         colorStops = arrayOf(
-            0.0f to Color(0xCC1E0909),
-            0.5f to Color(0xC2140606),
-            1.0f to Color(0xCE190A05),
+            0.0f to Color(0xEC160404),
+            0.5f to Color(0xEA0D0202),
+            1.0f to Color(0xEC120402),
         ),
     ),
-    softBrush = Brush.linearGradient(colors = listOf(Color(0x28FF8A6B), Color(0x120A0202))),
-    cardBorder = NightGold.copy(alpha = 0.42f),
-    softBorder = NightCrimson.copy(alpha = 0.30f),
+    softBrush = Brush.linearGradient(colors = listOf(Color(0x38280909), Color(0x28140404))),
+    cardBorder = NightGold.copy(alpha = 0.72f),
+    softBorder = NightCrimson.copy(alpha = 0.52f),
     accentGradient = Brush.horizontalGradient(listOf(NightCrimson, NightGold)),
     accentPrimary = NightGold,
     accentSecondary = NightCrimson,
-    onAccent = Color(0xFF1A0505),
+    onAccent = Color(0xFF140202),
     mutedInk = NightMutedInk,
-    navBarBg = Color(0xF00B0303),
+    navBarBg = Color(0xFA030000),
+    borderStrokeDp = 1.5.dp,
 )
 
 val LocalLiquidPalette = staticCompositionLocalOf { DarkLiquidPalette }
@@ -179,25 +182,25 @@ private val LiquidLightColorScheme = lightColorScheme(
 
 private val LiquidNightTacticalColorScheme = darkColorScheme(
     primary = NightGold,
-    onPrimary = Color(0xFF1A0505),
-    primaryContainer = Color(0xFF3E1111),
+    onPrimary = Color(0xFF140202),
+    primaryContainer = Color(0xFF3A0F0F),
     onPrimaryContainer = NightInk,
     secondary = NightCrimson,
-    onSecondary = Color(0xFF1A0505),
-    secondaryContainer = Color(0xFF2E0B0B),
+    onSecondary = Color(0xFF140202),
+    secondaryContainer = Color(0xFF2C0808),
     onSecondaryContainer = NightInk,
     tertiary = NightGold,
-    onTertiary = Color(0xFF1A0505),
+    onTertiary = Color(0xFF140202),
     error = NightCrimson,
-    onError = Color(0xFF1A0505),
+    onError = Color(0xFF140202),
     background = NightBgMid,
     onBackground = NightInk,
     surface = NightBgTop,
     onSurface = NightInk,
-    surfaceVariant = Color(0xFF230A0A),
+    surfaceVariant = Color(0xFF240808),
     onSurfaceVariant = NightMutedInk,
-    outline = NightGold.copy(alpha = 0.45f),
-    outlineVariant = NightCrimson.copy(alpha = 0.32f),
+    outline = NightGold.copy(alpha = 0.72f),
+    outlineVariant = NightCrimson.copy(alpha = 0.52f),
 )
 
 private val LiquidShapes = Shapes(

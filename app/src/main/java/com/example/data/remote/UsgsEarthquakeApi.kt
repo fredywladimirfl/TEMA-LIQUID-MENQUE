@@ -35,7 +35,7 @@ interface UsgsEarthquakeApi {
     suspend fun getRecentChileEarthquakes(
         @Query("format") format: String = "geojson",
         @Query("orderby") orderBy: String = "time",
-        @Query("limit") limit: Int = 6,
+        @Query("limit") limit: Int = 15,
         @Query("minmagnitude") minMagnitude: Double = 2.5,
         @Query("minlatitude") minLat: Double = -56.0,
         @Query("maxlatitude") maxLat: Double = -17.0,

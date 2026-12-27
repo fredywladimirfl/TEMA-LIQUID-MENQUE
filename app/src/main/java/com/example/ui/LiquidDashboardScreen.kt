@@ -5,6 +5,7 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.Crossfade
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -30,7 +31,6 @@ import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.LocalFireDepartment
 import androidx.compose.material.icons.filled.NotificationsActive
-import androidx.compose.material.icons.filled.WaterDrop
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material.icons.filled.WifiOff
 import androidx.compose.material.icons.outlined.Build
@@ -64,8 +64,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -86,7 +88,9 @@ import com.example.ui.components.neonGradientBrush
 import com.example.ui.components.themeModeIcon
 import com.example.ui.sections.AmbientMusicCard
 import com.example.ui.sections.BackgroundAlertsCard
+import com.example.hardware.CompassMath
 import com.example.ui.sections.CompassCard
+import com.example.ui.sections.CompassQuickEntryCard
 import com.example.ui.sections.EarthquakeCard
 import com.example.ui.sections.EmergencyContactsCard
 import com.example.ui.sections.EmergencyDialGridCard
@@ -107,6 +111,7 @@ import com.example.ui.theme.WarningAmber
 import com.example.util.IntentHelpers
 import com.example.util.ZelloHelpers
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 enum class AppTab(
     val labelRes: Int,
@@ -165,11 +170,34 @@ fun LiquidDashboardScreen(
     var pendingAlertTarget by remember { mutableStateOf("quake") }
     var isInForeground by remember { mutableStateOf(true) }
     var showThemeDialog by remember { mutableStateOf(false) }
+    var hasLocationPermission by remember { mutableStateOf(viewModel.hasLocationPermission()) }
+    var hasFineLocationPermission by remember { mutableStateOf(viewModel.hasFineLocationPermission()) }
+    var isSystemLocationEnabled by remember { mutableStateOf(viewModel.isSystemLocationEnabled()) }
+    var isAcquiringSosFix by remember { mutableStateOf(false) }
+
+    fun refreshLocationFlags() {
+        hasLocationPermission = viewModel.hasLocationPermission()
+        hasFineLocationPermission = viewModel.hasFineLocationPermission()
+        isSystemLocationEnabled = viewModel.isSystemLocationEnabled()
+    }
 
     fun showMessage(message: String) {
         scope.launch {
             snackbarHostState.currentSnackbarData?.dismiss()
             snackbarHostState.showSnackbar(message)
+        }
+    }
+
+    fun showMessageWithSettingsAction(message: String) {
+        scope.launch {
+            snackbarHostState.currentSnackbarData?.dismiss()
+            val res = snackbarHostState.showSnackbar(
+                message = message,
+                actionLabel = "Ajustes",
+            )
+            if (res == androidx.compose.material3.SnackbarResult.ActionPerformed) {
+                IntentHelpers.openAppSettings(context)
+            }
         }
     }
 
@@ -198,22 +226,85 @@ fun LiquidDashboardScreen(
         }
     }
 
-    val locationPermissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestMultiplePermissions(),
-    ) { result ->
-        val granted = result[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
-            result[Manifest.permission.ACCESS_COARSE_LOCATION] == true
-        if (granted) {
-            val started = viewModel.startGps()
-            if (started && pendingGpsAction == "weather") {
-                if (!viewModel.loadWeatherFromCurrentGps()) {
-                    showMessage("GPS activado. Espera unos segundos a que llegue la señal para el clima local.")
+    val sendSosNow: (String, LocationFix?) -> Unit = { channel, fix ->
+        val msg = IntentHelpers.buildSosMessage(fix)
+        if (channel == "whatsapp") {
+            if (!IntentHelpers.openWhatsAppSos(context, msg, primarySosContact)) {
+                showMessage("WhatsApp no disponible; abriendo SMS de emergencia…")
+                if (!IntentHelpers.openSmsSos(context, msg, sosContacts)) {
+                    showMessage(context.getString(R.string.error_open_app))
                 }
             }
         } else {
-            showMessage(context.getString(R.string.error_location_denied))
+            if (!IntentHelpers.openSmsSos(context, msg, sosContacts)) {
+                showMessage(context.getString(R.string.error_open_app))
+            }
         }
+    }
+
+    val acquireAndSendSos: (String) -> Unit = { channel ->
+        if (!isAcquiringSosFix) {
+            scope.launch {
+                isAcquiringSosFix = true
+                val freshFix = try {
+                    viewModel.acquireFixForSos(timeoutMs = 3500L)
+                } finally {
+                    isAcquiringSosFix = false
+                }
+                refreshLocationFlags()
+                sendSosNow(channel, freshFix ?: effectiveFix)
+            }
+        }
+    }
+
+    val locationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions(),
+    ) { result ->
+        refreshLocationFlags()
+        val granted = result[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+            result[Manifest.permission.ACCESS_COARSE_LOCATION] == true
+        val action = pendingGpsAction
         pendingGpsAction = null
+
+        if (granted) {
+            val started = viewModel.startGps()
+            when (action) {
+                "weather" -> {
+                    if (started && !viewModel.loadWeatherFromCurrentGps()) {
+                        showMessage("GPS activado. Espera unos segundos a que llegue la señal para el clima local.")
+                    }
+                }
+                "sos_whatsapp" -> acquireAndSendSos("whatsapp")
+                "sos_sms" -> acquireAndSendSos("sms")
+                "upgrade_fine" -> {
+                    if (result[Manifest.permission.ACCESS_FINE_LOCATION] == true) {
+                        showMessage("Ubicación precisa activada para el enlace de Google Maps.")
+                    } else {
+                        showMessageWithSettingsAction("Ubicación aproximada activa. Puedes activar 'Precisa' en Ajustes.")
+                    }
+                }
+            }
+        } else {
+            if (action == "sos_whatsapp") {
+                showMessageWithSettingsAction("Ubicación denegada. Enviando SOS sin GPS en vivo.")
+                sendSosNow("whatsapp", effectiveFix)
+            } else if (action == "sos_sms") {
+                showMessageWithSettingsAction("Ubicación denegada. Enviando SMS SOS sin GPS en vivo.")
+                sendSosNow("sms", effectiveFix)
+            } else {
+                showMessageWithSettingsAction(context.getString(R.string.error_location_denied))
+            }
+        }
+    }
+
+    fun requestLocationPermissionOnly() {
+        pendingGpsAction = if (hasLocationPermission) "upgrade_fine" else "gps"
+        locationPermissionLauncher.launch(
+            arrayOf(
+                Manifest.permission.ACCESS_FINE_LOCATION,
+                Manifest.permission.ACCESS_COARSE_LOCATION,
+            ),
+        )
     }
 
     fun requestGpsToggle() {
@@ -307,7 +398,14 @@ fun LiquidDashboardScreen(
             when (event) {
                 Lifecycle.Event.ON_START -> {
                     isInForeground = true
+                    refreshLocationFlags()
                     viewModel.onAppEnteredForeground()
+                }
+                Lifecycle.Event.ON_RESUME -> {
+                    refreshLocationFlags()
+                    if (currentTab == AppTab.EMERGENCY) {
+                        viewModel.ensureGpsStartedIfPermitted()
+                    }
                 }
                 Lifecycle.Event.ON_STOP -> {
                     isInForeground = false
@@ -326,27 +424,71 @@ fun LiquidDashboardScreen(
         }
     }
 
-    val triggerWhatsAppSos: (LocationFix?) -> Unit = { fix ->
-        val msg = IntentHelpers.buildSosMessage(fix)
-        if (!IntentHelpers.openWhatsAppSos(context, msg, primarySosContact)) {
-            showMessage("WhatsApp no disponible; abriendo SMS de emergencia…")
-            if (!IntentHelpers.openSmsSos(context, msg, sosContacts)) {
-                showMessage(context.getString(R.string.error_open_app))
-            }
+    val triggerWhatsAppSos: (LocationFix?) -> Unit = { _ ->
+        refreshLocationFlags()
+        if (!viewModel.hasLocationPermission()) {
+            pendingGpsAction = "sos_whatsapp"
+            locationPermissionLauncher.launch(
+                arrayOf(
+                    Manifest.permission.ACCESS_FINE_LOCATION,
+                    Manifest.permission.ACCESS_COARSE_LOCATION,
+                ),
+            )
+        } else {
+            acquireAndSendSos("whatsapp")
         }
     }
 
-    val triggerSmsSos: (LocationFix?) -> Unit = { fix ->
-        val msg = IntentHelpers.buildSosMessage(fix)
-        if (!IntentHelpers.openSmsSos(context, msg, sosContacts)) {
-            showMessage(context.getString(R.string.error_open_app))
+    val triggerSmsSos: (LocationFix?) -> Unit = { _ ->
+        refreshLocationFlags()
+        if (!viewModel.hasLocationPermission()) {
+            pendingGpsAction = "sos_sms"
+            locationPermissionLauncher.launch(
+                arrayOf(
+                    Manifest.permission.ACCESS_FINE_LOCATION,
+                    Manifest.permission.ACCESS_COARSE_LOCATION,
+                ),
+            )
+        } else {
+            acquireAndSendSos("sms")
         }
     }
 
     val shareShiftReport: () -> Unit = {
         val report = IntentHelpers.buildShiftReport(stationStatuses, radioLogs)
-        if (!IntentHelpers.shareText(context, "Resumen de turno — Liquid Emergencias", report)) {
+        if (!IntentHelpers.shareText(context, "Resumen de turno — Menque SOS", report)) {
             showMessage(context.getString(R.string.error_open_app))
+        }
+    }
+
+    val shareCompassHeading: () -> Unit = {
+        val deg = compassState.azimuthDegrees
+        if (deg != null) {
+            val northRef = if (compassState.useTrueNorth && compassState.declinationDegrees != null) {
+                "Norte verdadero"
+            } else {
+                "Norte magnético"
+            }
+            val coordsLine = effectiveFix?.let { "\nUbicación: ${IntentHelpers.buildGoogleMapsUrl(it)}" }.orEmpty()
+            val text = "Rumbo Menque SOS: ${deg.roundToInt()}° ${CompassMath.cardinalFull(deg)} ($northRef)$coordsLine"
+            if (!IntentHelpers.shareText(context, "Rumbo — Menque SOS", text)) {
+                showMessage(context.getString(R.string.error_open_app))
+            }
+        }
+    }
+
+    val pinSeismicWidget: () -> Unit = {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val appWidgetManager = context.getSystemService(android.appwidget.AppWidgetManager::class.java)
+            val provider = android.content.ComponentName(context, com.example.widget.SeismicSosWidgetReceiver::class.java)
+            val supported = appWidgetManager?.isRequestPinAppWidgetSupported == true
+            if (supported && appWidgetManager.requestPinAppWidget(provider, null, null)) {
+                showMessage("Confirma para fijar el widget SOS y Sismos Chile en tu inicio.")
+            } else {
+                showMessage("Mantén presionada tu pantalla de inicio > Widgets > Menque SOS.")
+            }
+        } else {
+            showMessage("Mantén presionada tu pantalla de inicio > Widgets > Menque SOS.")
         }
     }
 
@@ -418,20 +560,14 @@ fun LiquidDashboardScreen(
                             .navigationBarsPadding(),
                     ) {
                         Spacer(Modifier.height(12.dp))
-                        Box(
+                        Image(
+                            painter = painterResource(id = R.drawable.logo_sexta_cia),
+                            contentDescription = "Escudo Sexta Compañía Menque",
+                            contentScale = ContentScale.Crop,
                             modifier = Modifier
                                 .size(44.dp)
-                                .clip(CircleShape)
-                                .background(neonGradientBrush()),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.WaterDrop,
-                                contentDescription = null,
-                                tint = NeonButtonContentColor,
-                                modifier = Modifier.size(24.dp),
-                            )
-                        }
+                                .clip(CircleShape),
+                        )
                         Spacer(Modifier.height(20.dp))
                         AppTab.entries.forEach { tab ->
                             val selected = currentTab == tab
@@ -479,20 +615,14 @@ fun LiquidDashboardScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Box(
+                        Image(
+                            painter = painterResource(id = R.drawable.logo_sexta_cia),
+                            contentDescription = "Escudo Sexta Compañía Menque",
+                            contentScale = ContentScale.Crop,
                             modifier = Modifier
-                                .size(40.dp)
-                                .clip(CircleShape)
-                                .background(neonGradientBrush()),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.WaterDrop,
-                                contentDescription = null,
-                                tint = NeonButtonContentColor,
-                                modifier = Modifier.size(22.dp),
-                            )
-                        }
+                                .size(42.dp)
+                                .clip(CircleShape),
+                        )
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = stringResource(R.string.app_name),
@@ -506,16 +636,45 @@ fun LiquidDashboardScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                        IconButton(
-                            onClick = { showThemeDialog = true },
-                            modifier = Modifier.testTag("theme_selector_button"),
-                        ) {
-                            Icon(
-                                imageVector = themeModeIcon(themeMode),
-                                contentDescription = "Cambiar tema (${themeMode.label})",
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(22.dp),
-                            )
+                        if (palette.isNightTactical) {
+                            GlassSoftBox(
+                                shape = CircleShape,
+                                borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f),
+                                tintColor = MaterialTheme.colorScheme.secondary.copy(alpha = 0.24f),
+                                contentPadding = 8.dp,
+                                onClick = { showThemeDialog = true },
+                                modifier = Modifier.testTag("theme_selector_button"),
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = themeModeIcon(themeMode),
+                                        contentDescription = "Tema nocturno de alto contraste activo",
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                    Text(
+                                        text = if (themeMode == com.example.model.AppThemeMode.AUTO) "Auto·N" else "Noct.",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.primary,
+                                    )
+                                }
+                            }
+                        } else {
+                            IconButton(
+                                onClick = { showThemeDialog = true },
+                                modifier = Modifier.testTag("theme_selector_button"),
+                            ) {
+                                Icon(
+                                    imageVector = themeModeIcon(themeMode),
+                                    contentDescription = "Cambiar tema (${themeMode.label})",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(22.dp),
+                                )
+                            }
                         }
                         GlassSoftBox(
                             shape = CircleShape,
@@ -577,6 +736,15 @@ fun LiquidDashboardScreen(
                                     item(key = "quick_access") {
                                         QuickAccessGrid(onOpenUrl = openUrlSafe)
                                     }
+                                    item(key = "compass_quick") {
+                                        CompassQuickEntryCard(
+                                            compassState = compassState,
+                                            onOpenCompass = {
+                                                viewModel.startCompassIfNeeded()
+                                                currentTab = AppTab.TOOLS
+                                            },
+                                        )
+                                    }
                                     if (isTwoColumn) {
                                         item(key = "live_row") {
                                             Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -595,6 +763,7 @@ fun LiquidDashboardScreen(
                                                     onToggleAlerts = ::toggleQuakeAlerts,
                                                     onRefresh = viewModel::refreshEarthquakes,
                                                     onOpenUrl = openUrlSafe,
+                                                    onPinSeismicWidget = pinSeismicWidget,
                                                     modifier = Modifier.weight(1f),
                                                 )
                                             }
@@ -617,6 +786,7 @@ fun LiquidDashboardScreen(
                                                 onToggleAlerts = ::toggleQuakeAlerts,
                                                 onRefresh = viewModel::refreshEarthquakes,
                                                 onOpenUrl = openUrlSafe,
+                                                onPinSeismicWidget = pinSeismicWidget,
                                             )
                                         }
                                     }
@@ -637,6 +807,21 @@ fun LiquidDashboardScreen(
                                             gpsState = gpsState,
                                             effectiveFix = effectiveFix,
                                             contacts = sosContacts,
+                                            hasLocationPermission = hasLocationPermission,
+                                            hasFineLocationPermission = hasFineLocationPermission,
+                                            isSystemLocationEnabled = isSystemLocationEnabled,
+                                            isAcquiringSosFix = isAcquiringSosFix,
+                                            onRequestLocationPermission = ::requestLocationPermissionOnly,
+                                            onOpenAppSettings = {
+                                                if (!IntentHelpers.openAppSettings(context)) {
+                                                    showMessage(context.getString(R.string.error_open_app))
+                                                }
+                                            },
+                                            onOpenLocationSettings = {
+                                                if (!IntentHelpers.openLocationSettings(context)) {
+                                                    showMessage(context.getString(R.string.error_open_app))
+                                                }
+                                            },
                                             onToggleGps = ::requestGpsToggle,
                                             onTriggerWhatsApp = triggerWhatsAppSos,
                                             onTriggerSms = triggerSmsSos,
@@ -724,6 +909,7 @@ fun LiquidDashboardScreen(
                                             onToggleAlerts = ::toggleQuakeAlerts,
                                             onRefresh = viewModel::refreshEarthquakes,
                                             onOpenUrl = openUrlSafe,
+                                            onPinSeismicWidget = pinSeismicWidget,
                                         )
                                     }
                                 }
@@ -750,10 +936,10 @@ fun LiquidDashboardScreen(
                                                     if (supported && appWidgetManager.requestPinAppWidget(provider, null, null)) {
                                                         showMessage("Confirma para fijar el widget SOS y Estrobo en tu inicio.")
                                                     } else {
-                                                        showMessage("Mantén presionada tu pantalla de inicio > Widgets > Liquid Emergencias.")
+                                                        showMessage("Mantén presionada tu pantalla de inicio > Widgets > Menque SOS.")
                                                     }
                                                 } else {
-                                                    showMessage("Mantén presionada tu pantalla de inicio > Widgets > Liquid Emergencias.")
+                                                    showMessage("Mantén presionada tu pantalla de inicio > Widgets > Menque SOS.")
                                                 }
                                             },
                                         )
@@ -764,6 +950,9 @@ fun LiquidDashboardScreen(
                                                 CompassCard(
                                                     compassState = compassState,
                                                     onToggleCompass = viewModel::toggleCompass,
+                                                    onToggleNorthMode = viewModel::toggleCompassNorthMode,
+                                                    onToggleBearingLock = viewModel::toggleCompassBearingLock,
+                                                    onShareHeading = shareCompassHeading,
                                                     modifier = Modifier.weight(1f),
                                                 )
                                                 AmbientMusicCard(
@@ -782,6 +971,9 @@ fun LiquidDashboardScreen(
                                             CompassCard(
                                                 compassState = compassState,
                                                 onToggleCompass = viewModel::toggleCompass,
+                                                onToggleNorthMode = viewModel::toggleCompassNorthMode,
+                                                onToggleBearingLock = viewModel::toggleCompassBearingLock,
+                                                onShareHeading = shareCompassHeading,
                                             )
                                         }
                                         item(key = "music") {

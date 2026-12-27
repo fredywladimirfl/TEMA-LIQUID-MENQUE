@@ -25,7 +25,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -96,20 +97,30 @@ fun LiveClockCard(modifier: Modifier = Modifier) {
         modifier = modifier.fillMaxWidth(),
         contentPadding = 22.dp,
     ) {
+        val primaryGlow = MaterialTheme.colorScheme.primary
+        val secondaryGlow = MaterialTheme.colorScheme.secondary
         Box(
             modifier = Modifier
-                .size(130.dp)
-                .offset(x = (-32).dp, y = (-42).dp)
-                .blur(48.dp)
-                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.22f), CircleShape),
+                .size(180.dp)
+                .offset(x = (-54).dp, y = (-58).dp)
+                .background(
+                    brush = Brush.radialGradient(
+                        colors = listOf(primaryGlow.copy(alpha = 0.24f), Color.Transparent),
+                    ),
+                    shape = CircleShape,
+                ),
         )
         Box(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
-                .size(130.dp)
-                .offset(x = 32.dp, y = 40.dp)
-                .blur(48.dp)
-                .background(MaterialTheme.colorScheme.secondary.copy(alpha = 0.24f), CircleShape),
+                .size(180.dp)
+                .offset(x = 54.dp, y = 58.dp)
+                .background(
+                    brush = Brush.radialGradient(
+                        colors = listOf(secondaryGlow.copy(alpha = 0.26f), Color.Transparent),
+                    ),
+                    shape = CircleShape,
+                ),
         )
 
         Column(

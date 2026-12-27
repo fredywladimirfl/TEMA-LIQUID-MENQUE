@@ -1,8 +1,5 @@
 package com.example.ui.sections
 
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,7 +17,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.EditNote
-import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -46,228 +42,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.example.hardware.AudioPlayerState
-import com.example.hardware.CompassState
 import com.example.model.AMBIENT_TRACKS
-import com.example.model.cardinalDirection
 import com.example.model.formatDuration
 import com.example.ui.components.GlassCard
 import com.example.ui.components.GlassSoftBox
 import com.example.ui.components.NeonButtonContentColor
 import com.example.ui.components.neonGradientBrush
 import com.example.ui.theme.LocalLiquidPalette
-import com.example.ui.theme.MonoFontFamily
-import com.example.ui.theme.OutfitFontFamily
-import kotlin.math.PI
-import kotlin.math.cos
 import kotlin.math.roundToInt
-import kotlin.math.sin
-
-@Composable
-fun CompassCard(
-    compassState: CompassState,
-    onToggleCompass: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val targetAngle = compassState.azimuthDegrees ?: 0f
-    val animatedAngle by animateFloatAsState(
-        targetValue = targetAngle,
-        animationSpec = spring(stiffness = 120f),
-        label = "compass_angle",
-    )
-
-    GlassCard(modifier = modifier.fillMaxWidth()) {
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Icon(Icons.Filled.Explore, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
-                Text("Brújula", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
-            }
-
-            Box(
-                modifier = Modifier.size(196.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                val primaryColor = MaterialTheme.colorScheme.primary
-                val secondaryColor = MaterialTheme.colorScheme.secondary
-                val mutedColor = MaterialTheme.colorScheme.onSurfaceVariant
-                Canvas(modifier = Modifier.fillMaxSize()) {
-                    val center = Offset(size.width / 2f, size.height / 2f)
-                    val radius = size.minDimension / 2f - 8.dp.toPx()
-
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            colors = listOf(primaryColor.copy(alpha = 0.14f), Color.Transparent),
-                            center = center,
-                            radius = radius,
-                        ),
-                        radius = radius,
-                        center = center,
-                    )
-                    drawCircle(
-                        color = primaryColor.copy(alpha = 0.35f),
-                        radius = radius,
-                        center = center,
-                        style = Stroke(width = 1.5.dp.toPx()),
-                    )
-
-                    // Degree ticks
-                    for (deg in 0 until 360 step 15) {
-                        val isCardinal = deg % 90 == 0
-                        val innerR = radius - if (isCardinal) 14.dp.toPx() else 7.dp.toPx()
-                        val rad = Math.toRadians((deg - 90).toDouble())
-                        val start = Offset(
-                            center.x + (cos(rad) * innerR).toFloat(),
-                            center.y + (sin(rad) * innerR).toFloat(),
-                        )
-                        val end = Offset(
-                            center.x + (cos(rad) * radius).toFloat(),
-                            center.y + (sin(rad) * radius).toFloat(),
-                        )
-                        drawLine(
-                            color = if (deg == 0) primaryColor else mutedColor.copy(alpha = if (isCardinal) 0.85f else 0.35f),
-                            start = start,
-                            end = end,
-                            strokeWidth = if (isCardinal) 2.5.dp.toPx() else 1.dp.toPx(),
-                            cap = StrokeCap.Round,
-                        )
-                    }
-
-                    // Rotating needle pointing North
-                    rotate(degrees = -animatedAngle, pivot = center) {
-                        val northPath = Path().apply {
-                            moveTo(center.x, center.y - radius + 24.dp.toPx())
-                            lineTo(center.x - 10.dp.toPx(), center.y)
-                            lineTo(center.x + 10.dp.toPx(), center.y)
-                            close()
-                        }
-                        val southPath = Path().apply {
-                            moveTo(center.x, center.y + radius - 24.dp.toPx())
-                            lineTo(center.x - 10.dp.toPx(), center.y)
-                            lineTo(center.x + 10.dp.toPx(), center.y)
-                            close()
-                        }
-                        drawPath(northPath, color = primaryColor)
-                        drawPath(southPath, color = secondaryColor.copy(alpha = 0.65f))
-                    }
-                }
-
-                // Cardinal labels
-                Text(
-                    "N",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .padding(top = 18.dp),
-                )
-                Text(
-                    "S",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .padding(bottom = 18.dp),
-                )
-                Text(
-                    "O",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier
-                        .align(Alignment.CenterStart)
-                        .padding(start = 20.dp),
-                )
-                Text(
-                    "E",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier
-                        .align(Alignment.CenterEnd)
-                        .padding(end = 20.dp),
-                )
-
-                // Center readout hub
-                GlassSoftBox(
-                    shape = CircleShape,
-                    contentPadding = 0.dp,
-                    modifier = Modifier.size(64.dp),
-                ) {
-                    Text(
-                        text = compassState.azimuthDegrees?.let { "${it.roundToInt()}°" } ?: "—°",
-                        fontFamily = MonoFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 15.sp,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.align(Alignment.Center),
-                    )
-                }
-            }
-
-            Text(
-                text = compassState.azimuthDegrees?.let { "Rumbo ${cardinalDirection(it)} · ${it.roundToInt()}°" }
-                    ?: "Sin lectura todavía",
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-            Text(
-                text = compassState.statusMessage,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-            )
-
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 48.dp)
-                    .clip(CircleShape)
-                    .background(
-                        if (compassState.active) Brush.horizontalGradient(listOf(Color(0x28FFFFFF), Color(0x14FFFFFF)))
-                        else neonGradientBrush(),
-                    ),
-            ) {
-                Button(
-                    onClick = onToggleCompass,
-                    enabled = compassState.available,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = Color.Transparent,
-                        contentColor = if (compassState.active) MaterialTheme.colorScheme.onSurface else NeonButtonContentColor,
-                    ),
-                    shape = CircleShape,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 48.dp)
-                        .testTag("compass_toggle_button"),
-                ) {
-                    Text(
-                        text = if (compassState.active) "Apagar sensores" else "Activar sensores",
-                        style = MaterialTheme.typography.labelLarge,
-                    )
-                }
-            }
-        }
-    }
-}
 
 @Composable
 fun AmbientMusicCard(

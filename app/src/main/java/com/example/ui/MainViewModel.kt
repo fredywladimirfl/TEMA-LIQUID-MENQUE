@@ -152,6 +152,12 @@ class MainViewModel(
                 }
             }
         }
+        // Keep compass magnetic declination updated with the best available location fix
+        viewModelScope.launch {
+            effectiveFix.collectLatest { fix ->
+                compassManager.updateLocation(fix)
+            }
+        }
         // Re-sync automatically when network returns after an outage
         viewModelScope.launch {
             networkMonitor.isOnlineFlow
@@ -170,6 +176,13 @@ class MainViewModel(
     }
 
     fun hasLocationPermission(): Boolean = locationTracker.hasLocationPermission()
+
+    fun hasFineLocationPermission(): Boolean = locationTracker.hasFineLocationPermission()
+
+    fun isSystemLocationEnabled(): Boolean = locationTracker.isSystemLocationEnabled()
+
+    suspend fun acquireFixForSos(timeoutMs: Long = 3500L): LocationFix? =
+        locationTracker.awaitFixForSos(timeoutMs = timeoutMs, fallback = effectiveFix.value)
 
     fun hasNotificationPermission(): Boolean = earthquakeNotifier.hasNotificationPermission()
 
@@ -263,6 +276,7 @@ class MainViewModel(
                 val events = withDistances(rawEvents)
                 _quakeState.value = LoadState.Success(events)
                 maybeNotifyQuake(events.firstOrNull())
+                com.example.widget.SeismicSosGlanceWidget.refreshAllWidgets(appContext)
             }.onFailure { err ->
                 val cached = repository.getCachedEarthquakes()
                 if (cached.isNotEmpty()) {
@@ -387,6 +401,14 @@ class MainViewModel(
     fun toggleCompass() {
         if (compassState.value.active) compassManager.stop() else compassManager.start()
     }
+
+    fun startCompassIfNeeded() {
+        if (!compassState.value.active) compassManager.start()
+    }
+
+    fun toggleCompassNorthMode() = compassManager.toggleNorthReference()
+
+    fun toggleCompassBearingLock() = compassManager.toggleBearingLock()
 
     fun stopCompassIfActive() {
         if (compassState.value.active) compassManager.stop()

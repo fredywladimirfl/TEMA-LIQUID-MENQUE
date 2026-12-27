@@ -19,25 +19,38 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Air
 import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.GpsFixed
+import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.LocalFireDepartment
+import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.NotificationsOff
+import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.ShowChart
 import androidx.compose.material.icons.filled.Thermostat
 import androidx.compose.material.icons.filled.WaterDrop
+import androidx.compose.material.icons.filled.Widgets
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -50,6 +63,8 @@ import com.example.model.EarthquakeEvent
 import com.example.model.LoadState
 import com.example.model.WeatherSnapshot
 import com.example.model.computeFireRisk
+import com.example.model.depthClassification
+import com.example.model.seismicIntensityLabel
 import com.example.ui.components.GlassCard
 import com.example.ui.components.GlassSoftBox
 import com.example.ui.components.NeonButtonContentColor
@@ -59,6 +74,7 @@ import com.example.ui.theme.LocalLiquidPalette
 import com.example.ui.theme.MonoFontFamily
 import com.example.ui.theme.OutfitFontFamily
 import com.example.ui.theme.WarningAmber
+import com.example.util.IntentHelpers
 import com.example.util.TimeFormatters
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -329,8 +345,13 @@ fun EarthquakeCard(
     onToggleAlerts: () -> Unit,
     onRefresh: () -> Unit,
     onOpenUrl: (String) -> Unit,
+    onPinSeismicWidget: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
+    val context = LocalContext.current
+    var minMagFilter by rememberSaveable { mutableStateOf(0.0) } // 0.0 = Todos, 3.5, 4.5
+    var selectedQuake by remember { mutableStateOf<EarthquakeEvent?>(null) }
+
     GlassCard(modifier = modifier.fillMaxWidth()) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(
@@ -386,87 +407,189 @@ fun EarthquakeCard(
                 }
             }
 
+            // Magnitude filter chips
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                listOf(
+                    "Todos" to 0.0,
+                    "M ≥ 3.5" to 3.5,
+                    "M ≥ 4.5" to 4.5,
+                ).forEach { (label, threshold) ->
+                    val active = minMagFilter == threshold
+                    GlassSoftBox(
+                        shape = CircleShape,
+                        borderColor = if (active) WarningAmber else LocalLiquidPalette.current.softBorder,
+                        tintColor = if (active) WarningAmber.copy(alpha = 0.22f) else null,
+                        contentPadding = 8.dp,
+                        onClick = { minMagFilter = threshold },
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .testTag("quake_filter_${threshold.toString().replace('.', '_')}"),
+                    ) {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                            color = if (active) WarningAmber else MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            modifier = Modifier.align(Alignment.Center),
+                        )
+                    }
+                }
+            }
+
             when (quakeState) {
                 LoadState.Idle, LoadState.Loading -> {
-                    Text(
-                        text = "Consultando los últimos sismos registrados en Chile…",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(vertical = 8.dp),
-                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 12.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        CircularProgressIndicator(
+                            color = WarningAmber,
+                            strokeWidth = 2.5.dp,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Text(
+                            text = "Consultando sismos en tiempo real (USGS)…",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
                 is LoadState.Error -> {
-                    Text(quakeState.message, style = MaterialTheme.typography.bodyMedium, color = EmergencyRed)
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(quakeState.message, style = MaterialTheme.typography.bodyMedium, color = EmergencyRed)
+                        GlassSoftBox(
+                            shape = CircleShape,
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("quake_retry_button"),
+                            onClick = onRefresh,
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.padding(horizontal = 6.dp),
+                            ) {
+                                Icon(Icons.Filled.Refresh, contentDescription = null, tint = WarningAmber, modifier = Modifier.size(16.dp))
+                                Text("Reintentar", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)
+                            }
+                        }
+                    }
                 }
                 is LoadState.Success -> {
-                    val events = quakeState.data
-                    if (events.isEmpty()) {
+                    val filtered = remember(quakeState.data, minMagFilter) {
+                        quakeState.data.filter { it.magnitude >= minMagFilter }
+                    }
+                    if (filtered.isEmpty()) {
                         Text(
-                            text = "No se registraron sismos recientes ≥ 2.5 en Chile.",
+                            text = if (minMagFilter > 0.0) {
+                                "Sin sismos recientes con M ≥ $minMagFilter en Chile."
+                            } else {
+                                "No se registraron sismos recientes ≥ 2.5 en Chile."
+                            },
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     } else {
-                        val latest = events.first()
+                        val latest = filtered.first()
                         val latestColor = magnitudeColor(latest.magnitude)
+                        val intensity = seismicIntensityLabel(latest.magnitude)
+                        val depthKind = depthClassification(latest.depthKm)
 
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            MetricTile(
-                                icon = Icons.Filled.ShowChart,
-                                iconTint = latestColor,
-                                label = "Magnitud",
-                                value = "M ${String.format(Locale.US, "%.1f", latest.magnitude)}",
-                                modifier = Modifier.weight(1f),
-                            )
-                            MetricTile(
-                                icon = Icons.Filled.GpsFixed,
-                                iconTint = MaterialTheme.colorScheme.secondary,
-                                label = "Distancia",
-                                value = latest.distanceKm?.let { "${it.roundToInt()} km" } ?: "${latest.depthKm.roundToInt()} km",
-                                modifier = Modifier.weight(1f),
-                            )
-                            MetricTile(
-                                icon = Icons.Filled.Refresh,
-                                iconTint = MaterialTheme.colorScheme.primary,
-                                label = "Hace",
-                                value = TimeFormatters.formatRelativeTime(latest.timeMillis),
-                                modifier = Modifier.weight(1f),
-                            )
-                        }
-
+                        // Featured latest quake card with explicit magnitude, depth, distance & 24h time
                         GlassSoftBox(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("quake_featured_card"),
                             shape = RoundedCornerShape(18.dp),
-                            borderColor = latestColor.copy(alpha = 0.5f),
-                            onClick = latest.detailUrl?.let { url -> { onOpenUrl(url) } },
+                            borderColor = latestColor.copy(alpha = 0.55f),
+                            tintColor = latestColor.copy(alpha = 0.10f),
+                            onClick = { selectedQuake = latest },
                         ) {
-                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(latestColor.copy(alpha = 0.22f))
+                                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                                    ) {
+                                        Text(
+                                            text = "M ${String.format(Locale.US, "%.1f", latest.magnitude)}",
+                                            fontFamily = MonoFontFamily,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            fontSize = 18.sp,
+                                            color = latestColor,
+                                        )
+                                    }
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = latest.place,
+                                            style = MaterialTheme.typography.titleMedium,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            text = "Intensidad: $intensity · ${TimeFormatters.formatRelativeTime(latest.timeMillis)} (${TimeFormatters.formatClockHm(latest.timeMillis)})",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                }
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    MetricTile(
+                                        icon = Icons.Filled.Layers,
+                                        iconTint = MaterialTheme.colorScheme.secondary,
+                                        label = "Profundidad",
+                                        value = "${String.format(Locale.US, "%.1f", latest.depthKm)} km",
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    MetricTile(
+                                        icon = Icons.Filled.GpsFixed,
+                                        iconTint = MaterialTheme.colorScheme.primary,
+                                        label = "Tipo / Dist.",
+                                        value = latest.distanceKm?.let { "${it.roundToInt()} km" } ?: depthKind,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                }
+
                                 Text(
-                                    text = latest.place,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                )
-                                val distInfo = latest.distanceKm?.let { " · a ${it.roundToInt()} km de $referenceLabel" }.orEmpty()
-                                Text(
-                                    text = "${latest.depthKm.roundToInt()} km prof.$distInfo · ${TimeFormatters.formatShortDateTime(latest.timeMillis)}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    text = "Sismo $depthKind${latest.distanceKm?.let { " · a ${it.roundToInt()} km de $referenceLabel" }.orEmpty()} · Toca para ver detalle y mapa",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = latestColor,
                                 )
                             }
                         }
 
-                        if (events.size > 1) {
+                        if (filtered.size > 1) {
                             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                events.drop(1).take(4).forEach { ev ->
+                                filtered.drop(1).take(6).forEach { ev ->
                                     val c = magnitudeColor(ev.magnitude)
                                     GlassSoftBox(
                                         modifier = Modifier.fillMaxWidth(),
                                         shape = RoundedCornerShape(16.dp),
                                         contentPadding = 10.dp,
-                                        onClick = ev.detailUrl?.let { url -> { onOpenUrl(url) } },
+                                        onClick = { selectedQuake = ev },
                                     ) {
                                         Row(
                                             modifier = Modifier.fillMaxWidth(),
@@ -497,7 +620,7 @@ fun EarthquakeCard(
                                                 )
                                                 val dStr = ev.distanceKm?.let { " · ${it.roundToInt()} km" }.orEmpty()
                                                 Text(
-                                                    text = "${ev.depthKm.roundToInt()} km prof.$dStr · ${TimeFormatters.formatRelativeTime(ev.timeMillis)}",
+                                                    text = "${ev.depthKm.roundToInt()} km (${depthClassification(ev.depthKm)})$dStr · ${TimeFormatters.formatRelativeTime(ev.timeMillis)}",
                                                     style = MaterialTheme.typography.labelSmall,
                                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                 )
@@ -508,21 +631,234 @@ fun EarthquakeCard(
                             }
                         }
                     }
+
                     val cached = quakeState.data.firstOrNull()?.isFromCache == true
                     Text(
                         text = if (cached) {
                             "Mostrando caché sin conexión · se actualizará al volver la señal"
                         } else {
                             val alertTxt = if (alertsEnabled) "Alertas activas (M ≥ 4.5 o cercano)" else "Alertas silenciadas"
-                            "$alertTxt · auto-refresco 5 min"
+                            "${filtered.size} sismos · $alertTxt · auto-refresco 5 min"
                         },
                         style = MaterialTheme.typography.labelSmall,
                         color = if (cached) WarningAmber else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
                     )
                 }
             }
+
+            if (onPinSeismicWidget != null) {
+                GlassSoftBox(
+                    shape = CircleShape,
+                    contentPadding = 0.dp,
+                    borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.45f),
+                    tintColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("pin_seismic_widget_button"),
+                    onClick = onPinSeismicWidget,
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .padding(horizontal = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Widgets,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Text(
+                            text = "Fijar widget SOS y Sismos en inicio",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
         }
     }
+
+    selectedQuake?.let { quake ->
+        EarthquakeDetailDialog(
+            quake = quake,
+            referenceLabel = referenceLabel,
+            onDismiss = { selectedQuake = null },
+            onOpenMaps = { lat, lng ->
+                onOpenUrl("https://maps.google.com/?q=${String.format(Locale.US, "%.5f,%.5f", lat, lng)}")
+            },
+            onOpenReport = { url -> onOpenUrl(url) },
+            onShare = {
+                val coords = if (quake.latitude != null && quake.longitude != null) {
+                    "\nEpicentro: https://maps.google.com/?q=${String.format(Locale.US, "%.5f,%.5f", quake.latitude, quake.longitude)}"
+                } else {
+                    ""
+                }
+                val summary = "Sismo M ${String.format(Locale.US, "%.1f", quake.magnitude)} (${seismicIntensityLabel(quake.magnitude)})\n" +
+                    "Lugar: ${quake.place}\n" +
+                    "Profundidad: ${String.format(Locale.US, "%.1f", quake.depthKm)} km (${depthClassification(quake.depthKm)})\n" +
+                    "Hora Chile: ${TimeFormatters.formatShortDateTime(quake.timeMillis)}$coords\n" +
+                    "Fuente: USGS"
+                IntentHelpers.shareText(context, "Reporte sísmico — Menque SOS", summary)
+            },
+        )
+    }
+}
+
+@Composable
+private fun EarthquakeDetailDialog(
+    quake: EarthquakeEvent,
+    referenceLabel: String,
+    onDismiss: () -> Unit,
+    onOpenMaps: (Double, Double) -> Unit,
+    onOpenReport: (String) -> Unit,
+    onShare: () -> Unit,
+) {
+    val accent = magnitudeColor(quake.magnitude)
+    val depthKind = depthClassification(quake.depthKm)
+    val depthProgress = (quake.depthKm / 300.0).toFloat().coerceIn(0.05f, 1f)
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(accent.copy(alpha = 0.2f))
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                ) {
+                    Text(
+                        text = "M ${String.format(Locale.US, "%.1f", quake.magnitude)}",
+                        fontFamily = MonoFontFamily,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = accent,
+                    )
+                }
+                Text(
+                    text = seismicIntensityLabel(quake.magnitude),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+            }
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = quake.place,
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    text = "Hora de Chile (24h): ${TimeFormatters.formatShortDateTime(quake.timeMillis)} (${TimeFormatters.formatRelativeTime(quake.timeMillis)})",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = "Profundidad: ${String.format(Locale.US, "%.1f", quake.depthKm)} km ($depthKind)",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    LinearProgressIndicator(
+                        progress = { depthProgress },
+                        color = accent,
+                        trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(CircleShape),
+                    )
+                }
+                quake.distanceKm?.let { dist ->
+                    Text(
+                        text = "Distancia estimada: ${dist.roundToInt()} km de $referenceLabel",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                if (quake.latitude != null && quake.longitude != null) {
+                    Text(
+                        text = "Coordenadas: ${String.format(Locale.US, "%.4f, %.4f", quake.latitude, quake.longitude)}",
+                        fontFamily = MonoFontFamily,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (quake.latitude != null && quake.longitude != null) {
+                        GlassSoftBox(
+                            shape = CircleShape,
+                            onClick = { onOpenMaps(quake.latitude, quake.longitude) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.align(Alignment.Center),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Icon(Icons.Filled.Map, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
+                                Text("Maps", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)
+                            }
+                        }
+                    }
+                    quake.detailUrl?.let { url ->
+                        GlassSoftBox(
+                            shape = CircleShape,
+                            onClick = { onOpenReport(url) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.align(Alignment.Center),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Icon(Icons.Filled.OpenInNew, contentDescription = null, tint = WarningAmber, modifier = Modifier.size(16.dp))
+                                Text("USGS", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)
+                            }
+                        }
+                    }
+                    GlassSoftBox(
+                        shape = CircleShape,
+                        onClick = onShare,
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.align(Alignment.Center),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Icon(Icons.Filled.Share, contentDescription = null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(16.dp))
+                            Text("Enviar", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cerrar")
+            }
+        },
+    )
 }
 
 @Composable

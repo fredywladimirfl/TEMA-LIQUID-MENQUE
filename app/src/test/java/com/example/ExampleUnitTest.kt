@@ -1,11 +1,14 @@
 package com.example
 
 import com.example.data.remote.NetworkModule
+import com.example.hardware.CompassMath
 import com.example.hardware.EarthquakeNotifier
 import com.example.hardware.FlashlightController
 import com.example.hardware.TorchMode
 import com.example.hardware.ZelloWorkClient
+import androidx.compose.ui.unit.dp
 import com.example.widget.EmergencyWidgetState
+import com.example.widget.SeismicSosWidgetFormatter
 import com.example.model.AppThemeMode
 import com.example.model.EarthquakeEvent
 import com.example.model.EmergencyContact
@@ -14,9 +17,11 @@ import com.example.model.LocationFix
 import com.example.model.StationStatus
 import com.example.model.WeatherSnapshot
 import com.example.model.computeFireRisk
+import com.example.model.depthClassification
 import com.example.model.haversineKm
 import com.example.model.isNightEmergencyHour
 import com.example.model.resolveEffectiveThemeMode
+import com.example.model.seismicIntensityLabel
 import com.example.util.IntentHelpers
 import com.example.util.TimeFormatters
 import com.example.util.ZelloHelpers
@@ -132,8 +137,10 @@ class ExampleUnitTest {
         assertEquals("smsto:56911112222;56933334444", IntentHelpers.buildSmsRecipientsUri(contacts))
 
         val fix = LocationFix(-36.6177, -72.9559, 12f, 1000L)
+        val mapsUrl = IntentHelpers.buildGoogleMapsUrl(fix)
+        assertEquals("https://maps.google.com/?q=-36.617700,-72.955900", mapsUrl)
         val msg = IntentHelpers.buildSosMessage(fix)
-        assertTrue(msg.contains("https://maps.google.com/?q=-36.617700,-72.955900"))
+        assertTrue(msg.contains(mapsUrl))
     }
 
     @Test
@@ -237,5 +244,101 @@ class ExampleUnitTest {
         val json = adapter.toJson(sample)
         val restored = adapter.fromJson(json)
         assertEquals(sample, restored)
+    }
+
+    @Test
+    fun seismicClassifiersLabelMagnitudeAndDepthAccurately() {
+        assertEquals("Leve", seismicIntensityLabel(2.8))
+        assertEquals("Menor", seismicIntensityLabel(3.9))
+        assertEquals("Moderado", seismicIntensityLabel(4.9))
+        assertEquals("Fuerte", seismicIntensityLabel(5.8))
+        assertEquals("Mayor", seismicIntensityLabel(7.1))
+
+        assertEquals("Superficial", depthClassification(28.0))
+        assertEquals("Intermedio", depthClassification(120.0))
+        assertEquals("Profundo", depthClassification(450.0))
+    }
+
+    @Test
+    fun compassMathHandlesWraparoundDeclinationInterferenceAndGuidance() {
+        assertEquals(350f, CompassMath.normalizeDegrees(-10f), 0.01f)
+        assertEquals(15f, CompassMath.normalizeDegrees(375f), 0.01f)
+
+        // Shortest arc crossing north
+        assertEquals(10f, CompassMath.shortestAngleDelta(355f, 5f), 0.01f)
+        assertEquals(-10f, CompassMath.shortestAngleDelta(5f, 355f), 0.01f)
+
+        // Declination correction
+        assertEquals(5.5f, CompassMath.applyDeclination(0f, 5.5f, useTrueNorth = true), 0.01f)
+        assertEquals(0f, CompassMath.applyDeclination(0f, 5.5f, useTrueNorth = false), 0.01f)
+
+        // Magnetic field magnitude & interference bounds (~45 μT normal in Chile)
+        val fieldUt = CompassMath.computeVectorMagnitude(25f, 0f, 36f)
+        assertTrue(fieldUt in 43f..45f)
+        assertFalse(CompassMath.isMagneticInterference(fieldUt))
+        assertTrue(CompassMath.isMagneticInterference(95f))
+        assertTrue(CompassMath.isMagneticInterference(8f))
+
+        // Level tolerance & cardinal naming
+        assertTrue(CompassMath.isLevel(4f, -6f))
+        assertFalse(CompassMath.isLevel(18f, 0f))
+        assertEquals("Norte", CompassMath.cardinalFull(2f))
+        assertEquals("Suroeste", CompassMath.cardinalFull(225f))
+        assertEquals("SO", CompassMath.cardinalShort(225f))
+
+        // Bearing guidance
+        assertTrue(CompassMath.bearingGuidance(100f, 102f).startsWith("En rumbo"))
+        assertTrue(CompassMath.bearingGuidance(10f, 30f).contains("derecha"))
+        assertTrue(CompassMath.bearingGuidance(30f, 10f).contains("izquierda"))
+    }
+
+    @Test
+    fun seismicWidgetFormatterSizesRowsAndBuildsChileAlertSummaries() {
+        assertEquals(1, SeismicSosWidgetFormatter.maxVisibleQuakes(110.dp))
+        assertEquals(2, SeismicSosWidgetFormatter.maxVisibleQuakes(165.dp))
+        assertEquals(3, SeismicSosWidgetFormatter.maxVisibleQuakes(230.dp))
+        assertEquals("M 4.8", SeismicSosWidgetFormatter.badgeText(4.82))
+
+        val cal = Calendar.getInstance(TimeFormatters.chileTimeZone).apply {
+            set(2026, Calendar.DECEMBER, 27, 16, 4, 0)
+        }
+        val strong = EarthquakeEvent("e1", 4.8, "35 km W of Tomé", 28.4, cal.timeInMillis, null)
+        val minor = EarthquakeEvent("e2", 3.1, "12 km N of Concepción", 18.0, cal.timeInMillis, null)
+
+        val sub = SeismicSosWidgetFormatter.subtitleLine(strong)
+        assertTrue(sub.contains("28 km"))
+        assertTrue(sub.contains("Moderado"))
+        assertTrue(sub.contains("16:04"))
+
+        val (emptyLabel, _) = SeismicSosWidgetFormatter.alertSummary(emptyList())
+        assertEquals("Sin datos USGS", emptyLabel)
+
+        val (alertLabel, _) = SeismicSosWidgetFormatter.alertSummary(listOf(minor, strong))
+        assertEquals("Alerta M 4.8", alertLabel)
+
+        val (latestLabel, _) = SeismicSosWidgetFormatter.alertSummary(listOf(minor))
+        assertEquals("Último M 3.1", latestLabel)
+    }
+
+    @Test
+    fun nightEmergencyPaletteMeetsHighContrastStandards() {
+        fun contrastRatio(fg: androidx.compose.ui.graphics.Color, bg: androidx.compose.ui.graphics.Color): Double {
+            fun luminance(c: androidx.compose.ui.graphics.Color): Double {
+                fun chan(v: Float): Double {
+                    val d = v.toDouble()
+                    return if (d <= 0.03928) d / 12.92 else Math.pow((d + 0.055) / 1.055, 2.4)
+                }
+                return 0.2126 * chan(c.red) + 0.7152 * chan(c.green) + 0.0722 * chan(c.blue)
+            }
+            val l1 = maxOf(luminance(fg), luminance(bg))
+            val l2 = minOf(luminance(fg), luminance(bg))
+            return (l1 + 0.05) / (l2 + 0.05)
+        }
+
+        val bg = com.example.ui.theme.NightBgMid
+        assertTrue("NightInk contrast must be WCAG AAA (>=7:1)", contrastRatio(com.example.ui.theme.NightInk, bg) >= 7.0)
+        assertTrue("NightMutedInk contrast must be WCAG AAA (>=7:1)", contrastRatio(com.example.ui.theme.NightMutedInk, bg) >= 7.0)
+        assertTrue("NightGold contrast must be WCAG AAA (>=7:1)", contrastRatio(com.example.ui.theme.NightGold, bg) >= 7.0)
+        assertTrue("NightCrimson contrast must be AA+ (>=5:1)", contrastRatio(com.example.ui.theme.NightCrimson, bg) >= 5.0)
     }
 }

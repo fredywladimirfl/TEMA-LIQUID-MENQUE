@@ -235,10 +235,10 @@ data class EmergencyContact(
 }
 
 enum class AppThemeMode(val label: String, val shortHint: String) {
-    AUTO("Auto", "Nocturno 20:00–07:00 · sistema de día"),
+    AUTO("Auto", "Nocturno 20:00–07:00 · alto contraste"),
     LIGHT("Claro", "Alta visibilidad diurna"),
     DARK("Oscuro", "Océano líquido neón"),
-    NIGHT_TACTICAL("Nocturno", "Luz roja antideslumbrante");
+    NIGHT_TACTICAL("Nocturno", "Alto contraste · OLED negro, rojo y ámbar");
 
     companion object {
         fun fromStored(value: String?): AppThemeMode =
@@ -309,4 +309,18 @@ fun weatherCodeToSpanish(code: Int): String = when (code) {
     95 -> "Tormenta"
     96, 99 -> "Tormenta con granizo"
     else -> "Variable"
+}
+
+fun seismicIntensityLabel(magnitude: Double): String = when {
+    magnitude >= 6.5 -> "Mayor"
+    magnitude >= 5.5 -> "Fuerte"
+    magnitude >= 4.5 -> "Moderado"
+    magnitude >= 3.5 -> "Menor"
+    else -> "Leve"
+}
+
+fun depthClassification(depthKm: Double): String = when {
+    depthKm < 70.0 -> "Superficial"
+    depthKm <= 300.0 -> "Intermedio"
+    else -> "Profundo"
 }

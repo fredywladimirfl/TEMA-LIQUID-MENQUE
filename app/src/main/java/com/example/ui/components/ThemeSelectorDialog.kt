@@ -109,6 +109,36 @@ fun ThemeSelectorDialog(
                     }
                 }
 
+                // Live automatic night-emergency window status badge
+                GlassSoftBox(
+                    shape = RoundedCornerShape(14.dp),
+                    borderColor = if (isNightHour) NightGold.copy(alpha = 0.65f) else palette.softBorder,
+                    tintColor = if (isNightHour) NightCrimson.copy(alpha = 0.22f) else null,
+                    contentPadding = 10.dp,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(
+                            imageVector = if (isNightHour) Icons.Filled.NightsStay else Icons.Filled.BrightnessAuto,
+                            contentDescription = null,
+                            tint = if (isNightHour) NightGold else MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Text(
+                            text = if (isNightHour) {
+                                "Horario nocturno activo (20:00–07:00 Chile) · alto contraste listo"
+                            } else {
+                                "Horario diurno · Auto cambia a Nocturno OLED a las 20:00 Chile"
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                }
+
                 AppThemeMode.entries.forEach { mode ->
                     val selected = currentMode == mode
                     val previewColor = when (mode) {

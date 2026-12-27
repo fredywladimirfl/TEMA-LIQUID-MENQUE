@@ -3,6 +3,6 @@
     <item
         android:width="66dp"
         android:height="66dp"
-        android:drawable="@drawable/liquid_icon_fg_1798214171932"
+        android:drawable="@drawable/menque_sos_icon_fg"
         android:gravity="center" />
 </layer-list>

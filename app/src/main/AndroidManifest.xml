@@ -64,7 +64,7 @@
         <service
             android:name=".hardware.ZelloNotificationListenerService"
             android:exported="true"
-            android:label="Alertas Zello — Liquid Emergencias"
+            android:label="Alertas Zello — Menque SOS"
             android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
             <intent-filter>
                 <action android:name="android.service.notification.NotificationListenerService" />
@@ -90,6 +90,18 @@
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/emergency_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.SeismicSosWidgetReceiver"
+            android:exported="true"
+            android:label="@string/widget_seismic_sos_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/seismic_sos_widget_info" />
         </receiver>
     </application>
 

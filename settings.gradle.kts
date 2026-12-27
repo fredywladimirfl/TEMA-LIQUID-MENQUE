@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "Liquid Emergencias"
+rootProject.name = "Menque SOS"
 
 include(":app")

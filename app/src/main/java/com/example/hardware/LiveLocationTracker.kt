@@ -14,6 +14,10 @@ import com.example.model.LocationFix
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withTimeoutOrNull
 
 data class GpsState(
     val active: Boolean = false,
@@ -30,10 +34,47 @@ class LiveLocationTracker(context: Context) {
 
     private var listener: LocationListener? = null
 
-    fun hasLocationPermission(): Boolean {
-        val fine = ContextCompat.checkSelfPermission(appContext, Manifest.permission.ACCESS_FINE_LOCATION)
-        val coarse = ContextCompat.checkSelfPermission(appContext, Manifest.permission.ACCESS_COARSE_LOCATION)
-        return fine == PackageManager.PERMISSION_GRANTED || coarse == PackageManager.PERMISSION_GRANTED
+    fun hasLocationPermission(): Boolean =
+        hasFineLocationPermission() || hasCoarseLocationPermission()
+
+    fun hasFineLocationPermission(): Boolean =
+        ContextCompat.checkSelfPermission(appContext, Manifest.permission.ACCESS_FINE_LOCATION) ==
+            PackageManager.PERMISSION_GRANTED
+
+    private fun hasCoarseLocationPermission(): Boolean =
+        ContextCompat.checkSelfPermission(appContext, Manifest.permission.ACCESS_COARSE_LOCATION) ==
+            PackageManager.PERMISSION_GRANTED
+
+    fun isSystemLocationEnabled(): Boolean {
+        val hasGps = runCatching { locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER) }.getOrDefault(false)
+        val hasNet = runCatching { locationManager.isProviderEnabled(LocationManager.NETWORK_PROVIDER) }.getOrDefault(false)
+        return hasGps || hasNet
+    }
+
+    /**
+     * Starts live GPS updates if permitted and waits up to [timeoutMs] for a real-time fix so SOS
+     * alerts include the freshest possible Google Maps coordinates without blocking indefinitely.
+     */
+    suspend fun awaitFixForSos(timeoutMs: Long = 3500L, fallback: LocationFix? = null): LocationFix? {
+        if (!hasLocationPermission()) return fallback
+        val existing = _state.value.fix
+        val isRecent = existing != null &&
+            !existing.isLastKnownCache &&
+            (System.currentTimeMillis() - existing.timestampMillis) < 20_000L
+        if (isRecent) return existing
+
+        if (!_state.value.active) {
+            start()
+        }
+        val awaited = withTimeoutOrNull(timeoutMs) {
+            _state.map { it.fix }
+                .filterNotNull()
+                .first { fix ->
+                    !fix.isLastKnownCache &&
+                        (existing == null || fix.timestampMillis >= existing.timestampMillis)
+                }
+        }
+        return awaited ?: _state.value.fix ?: fallback
     }
 
     @SuppressLint("MissingPermission")

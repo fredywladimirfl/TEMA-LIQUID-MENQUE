@@ -81,6 +81,7 @@ class AlertMonitorWorker(
                 } else {
                     summaryParts.add("${events.size} sismos revisados")
                 }
+                com.example.widget.SeismicSosGlanceWidget.refreshAllWidgets(applicationContext)
             }.onFailure {
                 hadTransientFailure = true
                 summaryParts.add("Sin respuesta USGS")
