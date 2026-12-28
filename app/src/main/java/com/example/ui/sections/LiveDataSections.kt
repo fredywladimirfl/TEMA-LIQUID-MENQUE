@@ -21,6 +21,7 @@ import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.GpsFixed
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.LocalFireDepartment
+import androidx.compose.material.icons.automirrored.filled.FormatListBulleted
 import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.NotificationsOff
@@ -346,10 +347,15 @@ fun EarthquakeCard(
     onRefresh: () -> Unit,
     onOpenUrl: (String) -> Unit,
     onPinSeismicWidget: (() -> Unit)? = null,
+    referenceLat: Double = -36.6177,
+    referenceLon: Double = -72.9559,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     var minMagFilter by rememberSaveable { mutableStateOf(0.0) } // 0.0 = Todos, 3.5, 4.5
+    var showMapView by rememberSaveable { mutableStateOf(false) }
+    var showFullscreenMap by remember { mutableStateOf(false) }
+    var mapSelectedQuake by remember { mutableStateOf<EarthquakeEvent?>(null) }
     var selectedQuake by remember { mutableStateOf<EarthquakeEvent?>(null) }
 
     GlassCard(modifier = modifier.fillMaxWidth()) {
@@ -441,6 +447,52 @@ fun EarthquakeCard(
                 }
             }
 
+            // View switcher: Lista vs Mapa interactivo de Chile
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                listOf(
+                    Triple("Lista", false, Icons.AutoMirrored.Filled.FormatListBulleted),
+                    Triple("Mapa Chile", true, Icons.Filled.Map),
+                ).forEach { (label, isMap, icon) ->
+                    val active = showMapView == isMap
+                    GlassSoftBox(
+                        shape = CircleShape,
+                        borderColor = if (active) MaterialTheme.colorScheme.primary else LocalLiquidPalette.current.softBorder,
+                        tintColor = if (active) MaterialTheme.colorScheme.primary.copy(alpha = 0.20f) else null,
+                        contentPadding = 0.dp,
+                        onClick = { showMapView = isMap },
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .testTag(if (isMap) "quake_view_map_button" else "quake_view_list_button"),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .align(Alignment.Center)
+                                .padding(horizontal = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Icon(
+                                imageVector = icon,
+                                contentDescription = null,
+                                tint = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                                color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
+            }
+
             when (quakeState) {
                 LoadState.Idle, LoadState.Loading -> {
                     Row(
@@ -500,6 +552,18 @@ fun EarthquakeCard(
                             },
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    } else if (showMapView) {
+                        ChileEarthquakeMapPanel(
+                            events = filtered,
+                            referenceLat = referenceLat,
+                            referenceLon = referenceLon,
+                            referenceLabel = referenceLabel,
+                            selectedEvent = mapSelectedQuake ?: filtered.first(),
+                            onSelectEvent = { mapSelectedQuake = it },
+                            onOpenDetail = { selectedQuake = it },
+                            onExpandFullscreen = { showFullscreenMap = true },
+                            mapHeight = 330.dp,
                         )
                     } else {
                         val latest = filtered.first()
@@ -683,6 +747,22 @@ fun EarthquakeCard(
                 }
             }
         }
+    }
+
+    if (showFullscreenMap && quakeState is LoadState.Success) {
+        val filtered = remember(quakeState.data, minMagFilter) {
+            quakeState.data.filter { it.magnitude >= minMagFilter }
+        }
+        ChileEarthquakeMapDialog(
+            events = filtered,
+            referenceLat = referenceLat,
+            referenceLon = referenceLon,
+            referenceLabel = referenceLabel,
+            selectedEvent = mapSelectedQuake ?: filtered.firstOrNull(),
+            onSelectEvent = { mapSelectedQuake = it },
+            onOpenDetail = { selectedQuake = it },
+            onDismiss = { showFullscreenMap = false },
+        )
     }
 
     selectedQuake?.let { quake ->

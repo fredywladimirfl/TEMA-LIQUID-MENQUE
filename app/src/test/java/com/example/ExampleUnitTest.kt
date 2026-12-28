@@ -6,7 +6,9 @@ import com.example.hardware.EarthquakeNotifier
 import com.example.hardware.FlashlightController
 import com.example.hardware.TorchMode
 import com.example.hardware.ZelloWorkClient
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.dp
+import com.example.ui.sections.ChileMapProjection
 import com.example.widget.EmergencyWidgetState
 import com.example.widget.SeismicSosWidgetFormatter
 import com.example.model.AppThemeMode
@@ -340,5 +342,41 @@ class ExampleUnitTest {
         assertTrue("NightMutedInk contrast must be WCAG AAA (>=7:1)", contrastRatio(com.example.ui.theme.NightMutedInk, bg) >= 7.0)
         assertTrue("NightGold contrast must be WCAG AAA (>=7:1)", contrastRatio(com.example.ui.theme.NightGold, bg) >= 7.0)
         assertTrue("NightCrimson contrast must be AA+ (>=5:1)", contrastRatio(com.example.ui.theme.NightCrimson, bg) >= 5.0)
+    }
+
+    @Test
+    fun chileMapProjectionMapsEpicentersAndDetectsTaps() {
+        // Northern cities sit above southern cities
+        val (_, aricaY) = ChileMapProjection.toNormalized(-18.48, -70.31)
+        val (_, tomeY) = ChileMapProjection.toNormalized(-36.62, -72.96)
+        val (_, puntaArenasY) = ChileMapProjection.toNormalized(-53.16, -70.91)
+        assertTrue(aricaY < tomeY && tomeY < puntaArenasY)
+
+        // Marker size grows monotonically with magnitude
+        assertTrue(ChileMapProjection.markerRadiusDp(3.0) < ChileMapProjection.markerRadiusDp(4.8))
+        assertTrue(ChileMapProjection.markerRadiusDp(4.8) < ChileMapProjection.markerRadiusDp(6.5))
+
+        // panToCenter moves Tomé directly onto viewport center
+        val w = 360f
+        val h = 400f
+        val scale = 3.2f
+        val pan = ChileMapProjection.panToCenter(-36.62, -72.96, w, h, scale)
+        val centered = ChileMapProjection.toScreenOffset(-36.62, -72.96, w, h, scale, pan)
+        assertEquals(w / 2f, centered.x, 0.5f)
+        assertEquals(h / 2f, centered.y, 0.5f)
+
+        // Tap hit-testing picks nearest earthquake epicenter
+        val tomeQuake = EarthquakeEvent("q1", 4.9, "Tomé", 25.0, 0L, null, latitude = -36.62, longitude = -72.96)
+        val northQuake = EarthquakeEvent("q2", 4.1, "Iquique", 40.0, 0L, null, latitude = -20.22, longitude = -70.15)
+        val hit = ChileMapProjection.findNearestQuake(
+            tap = Offset(centered.x + 5f, centered.y - 4f),
+            events = listOf(northQuake, tomeQuake),
+            viewportWidth = w,
+            viewportHeight = h,
+            scale = scale,
+            pan = pan,
+            maxHitRadiusPx = 40f,
+        )
+        assertEquals("q1", hit?.id)
     }
 }

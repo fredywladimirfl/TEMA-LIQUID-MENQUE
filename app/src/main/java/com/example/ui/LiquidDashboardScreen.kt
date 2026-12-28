@@ -764,6 +764,8 @@ fun LiquidDashboardScreen(
                                                     onRefresh = viewModel::refreshEarthquakes,
                                                     onOpenUrl = openUrlSafe,
                                                     onPinSeismicWidget = pinSeismicWidget,
+                                                    referenceLat = effectiveFix?.latitude ?: -36.6177,
+                                                    referenceLon = effectiveFix?.longitude ?: -72.9559,
                                                     modifier = Modifier.weight(1f),
                                                 )
                                             }
@@ -787,6 +789,8 @@ fun LiquidDashboardScreen(
                                                 onRefresh = viewModel::refreshEarthquakes,
                                                 onOpenUrl = openUrlSafe,
                                                 onPinSeismicWidget = pinSeismicWidget,
+                                                referenceLat = effectiveFix?.latitude ?: -36.6177,
+                                                referenceLon = effectiveFix?.longitude ?: -72.9559,
                                             )
                                         }
                                     }
@@ -910,6 +914,8 @@ fun LiquidDashboardScreen(
                                             onRefresh = viewModel::refreshEarthquakes,
                                             onOpenUrl = openUrlSafe,
                                             onPinSeismicWidget = pinSeismicWidget,
+                                            referenceLat = effectiveFix?.latitude ?: -36.6177,
+                                            referenceLon = effectiveFix?.longitude ?: -72.9559,
                                         )
                                     }
                                 }
